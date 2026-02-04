@@ -1,0 +1,66 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: productor-config
+  namespace: iot-monitoring
+data:
+  sensor.py: |
+    import os
+    import redis
+    import time
+    import random
+    import json
+    from datetime import datetime
+
+    r = redis.Redis(
+        host=os.environ['REDIS_HOST'],
+        port=6379,
+        password=os.environ['REDIS_PASSWORD'],
+        decode_responses=True
+    )
+
+    while True:
+        data = {
+            "sensor_id": "rbt-01",
+            "valor": random.randint(0,100),
+            "timestamp": datetime.now().isoformat()
+        }
+        r.lpush("sensores", json.dumps(data))
+        print("Dato enviado:", data)
+        time.sleep(3)
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: productor
+  namespace: iot-monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: productor
+  template:
+    metadata:
+      labels:
+        app: productor
+    spec:
+      containers:
+      - name: productor
+        image: python:3.12-slim
+        command: ["python3", "-u", "/app/sensor.py"]
+        env:
+        - name: REDIS_HOST
+          value: "redis"
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: redis-secret
+              key: redis-password
+        volumeMounts:
+        - name: app-volume
+          mountPath: /app
+      volumes:
+      - name: app-volume
+        configMap:
+          name: productor-config
